@@ -8,6 +8,7 @@ import { uploadImages, pickFiles, browseImage, canBrowse, filesFromEvent, urlFro
 import { RewardSheet, splitRewardText } from "./reward-sheet.js";
 import { PartyNoteSheet } from "./party-note-sheet.js";
 import { attachNpcPicker, knownFaces, knownFace, facesActive } from "../npcs.js";
+import { crumb, noteError } from "../debug-recorder.js";
 
 const { ApplicationV2, HandlebarsApplicationMixin, DialogV2 } = foundry.applications.api;
 
@@ -405,6 +406,37 @@ export class QuestSheet extends HandlebarsApplicationMixin(ApplicationV2) {
   /* -------------------------------------------- */
   /*  Rendering                                   */
   /* -------------------------------------------- */
+
+  async _renderHTML(context, options) {
+    try {
+      return await super._renderHTML(context, options);
+    } catch (err) {
+      await QuestSheet.#noteRenderFailure(context);
+      throw err;
+    }
+  }
+
+  /**
+   * For the Debug Recorder (issue #31): what the template's top level parsed into, by tag and first class only (this
+   * module's own markup, never user text), and which form was being rendered.
+   */
+  static async #noteRenderFailure(context) {
+    noteError("sheet.render");
+    try {
+      const html = await foundry.applications.handlebars.renderTemplate(QuestSheet.PARTS.body.template, context);
+      const el = document.createElement("div");
+      el.innerHTML = html;
+      crumb("sheet.renderFailed", {
+        mode: context.missing ? "missing" : context.editing ? (context.isNew ? "create" : "edit") : "view",
+        isGM: !!context.isGM,
+        roots: el.children.length,
+        rootTags: [...el.children].slice(0, 5).map(c => c.tagName.toLowerCase() + (c.classList[0] ? `.${c.classList[0]}` : "")).join(" "),
+        htmlLength: html.length
+      });
+    } catch {
+      crumb("sheet.renderFailed", { templateFailed: true });
+    }
+  }
 
   async _preRender(context, options) {
     await super._preRender(context, options);
